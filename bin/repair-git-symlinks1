@@ -133,37 +133,27 @@ find_mistyped_links() {
 
 # Set the directory flag explicitly even when the destination is another link.
 create_directory_link() {
-  if (( !check_native_type )); then
-    MSYS=winsymlinks:nativestrict ln -s -- "$2" "$1"
-    return
-  fi
-  local native_path native_target=$2
+  local native_path native_target=$2 batch status=0
   native_path=$(cygpath -w -- "$1") || return 1
   if [[ "$native_target" = /* || "$native_target" =~ ^[A-Za-z]: ]]; then
     native_target=$(cygpath -w -- "$native_target") || return 1
   else
     native_target=${native_target//\//\\}
   fi
-  GIT_REPAIR_LINK="$native_path" GIT_REPAIR_TARGET="$native_target" \
-    powershell.exe -NoProfile -NonInteractive -Command '
-      $ErrorActionPreference = "Stop"
-      Add-Type @"
-using System.Runtime.InteropServices;
-public static class LinkRepair {
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.I1)]
-    public static extern bool CreateSymbolicLink(string path, string target, int flags);
-}
-"@
-      if ([LinkRepair]::CreateSymbolicLink($env:GIT_REPAIR_LINK, $env:GIT_REPAIR_TARGET, 3)) { exit 0 }
-      $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-      if ($code -eq 87) {
-        if ([LinkRepair]::CreateSymbolicLink($env:GIT_REPAIR_LINK, $env:GIT_REPAIR_TARGET, 1)) { exit 0 }
-        $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
-      }
-      [Console]::Error.WriteLine(([ComponentModel.Win32Exception]::new($code)).Message)
-      exit 1
-    '
+  batch=$(mktemp --suffix=.cmd) || return 1
+  # Expand link paths inside the batch file, where MSYS cannot rewrite quotes
+  # or arguments. Disabled delayed expansion preserves exclamation marks.
+  if printf '%s\r\n' '@echo off' 'mklink /D "%GIT_REPAIR_LINK%" "%GIT_REPAIR_TARGET%" >nul' > "$batch"; then
+    (
+      cd -- "${batch%/*}" || exit 1
+      GIT_REPAIR_LINK="$native_path" GIT_REPAIR_TARGET="$native_target" MSYS2_ARG_CONV_EXCL='*' \
+        cmd.exe /d /v:off /c ".\\${batch##*/}"
+    ) || status=$?
+  else
+    status=1
+  fi
+  rm -f -- "$batch"
+  return "$status"
 }
 
 recreate_link() {
