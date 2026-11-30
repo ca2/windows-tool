@@ -8,7 +8,7 @@ Windows shortcuts and completion state do not.
 A maintainer runs `initialize_project_root.exe` (or
 `application_build_helper --initialize-project-root`) from the checkout. An
 explicit checkout argument or `--root CHECKOUT` is also accepted. This copies
-from the local operating_system/operating_system-windows/tool repository:
+from the installed Windows tool repository:
 
 | Source | Commit-ready destination |
 | --- | --- |
@@ -26,7 +26,8 @@ It leaves an existing ignored shortcut alone.
 
 ## Using a fresh clone
 
-Initialize the required Windows tool submodule and ensure its native helper
+Install the Windows tools in `$HOME/code/operating_system/tool` or set
+`OPERATING_SYSTEM_TOOL_FOLDER` to the installation directory. Ensure its native helper
 and shortcut executables are available. Setup offers to install GitHub CLI via
 WinGet if missing, then offers browser login if authentication is needed.
 In Git Bash, from the project root:
@@ -36,7 +37,7 @@ In Git Bash, from the project root:
 ```
 
 The first run automatically invokes
-`operating_system/operating_system-windows/tool/bin/<architecture>/initialize_project_root_instance.exe`.
+`bin/<architecture>/initialize_project_root_instance.exe` from the installed Windows tools.
 That shortcut runs `application_build_helper --initialize-project-root-instance`
 against this checkout. It validates the committed portable files, ensures the
 ignore rules exist, then creates root shell.lnk with these properties:
@@ -61,7 +62,7 @@ After the first successful run, shell.lnk can be opened from Explorer.
 You can explicitly refresh local setup at any time:
 
 ```bash
-./operating_system/operating_system-windows/tool/bin/x64/initialize_project_root_instance.exe
+"${OPERATING_SYSTEM_TOOL_FOLDER:-$HOME/code/operating_system/tool}/bin/x64/initialize_project_root_instance.exe"
 # or: application_build_helper --initialize-project-root-instance --root CHECKOUT
 ```
 
@@ -78,8 +79,8 @@ removal. Ignore rules cannot hide an already tracked file.
 ## Building the tools
 
 The helper's MSBuild deployment derives the checkout from the .vcxproj location
-and copies self-contained builds into that checkout's
-operating_system/operating_system-windows/tool/collection/bin/<architecture>
+and copies self-contained builds into the Windows tool repository's
+`collection/bin/<architecture>`
 (Win32 uses x86). StaticMetaRelease runs a private copy of the newly built helper
 to generate shortcuts separately in tool/bin/<architecture>. It no longer deploys to a user-profile store/tool directory.
 
@@ -151,7 +152,7 @@ the checkout root (select the correct architecture):
 
 ```bash
 temporary=$(mktemp -d) || exit 1
-cp ./operating_system/operating_system-windows/tool/collection/bin/x64/application_build_helper.exe "$temporary/application_build_helper.exe" &&
+cp "${OPERATING_SYSTEM_TOOL_FOLDER:-$HOME/code/operating_system/tool}/collection/bin/x64/application_build_helper.exe" "$temporary/application_build_helper.exe" &&
     "$temporary/application_build_helper.exe" --git-pull
 result=$?
 rm -f -- "$temporary/application_build_helper.exe"
