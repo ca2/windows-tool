@@ -21,7 +21,7 @@ run_operating_system_tool_shell() {
         export PATH="$tool_path${PATH:+:$PATH}"
     fi
 
-    checkout=${PROJECT_ROOT_FOLDER:-$tool_dir}
+    checkout=${CA2_PROJECT_ROOT:-${PROJECT_ROOT_FOLDER:-$tool_dir}}
     while parent=$(git -C "$checkout" rev-parse --show-superproject-working-tree 2>/dev/null) && [[ -n "$parent" ]]; do
         checkout=$parent
     done
@@ -37,6 +37,47 @@ run_operating_system_tool_shell() {
             . "$tool_dir/bin/defer_ssh_agent" || return
             ;;
     esac
+
+    # The workspace wrapper supplies its project root when loading this tool.
+    local workspace_root
+    workspace_root=${CA2_PROJECT_ROOT:-"${tool_dir%/*}"}
+    if [[ -f "$workspace_root/operating_system/operating_system-windows/tool/shell" ]]; then
+        local state windows_checkout initialized_root instance_architecture initializer
+        state="$workspace_root/.project-root-instance/initialized-root.txt"
+        windows_checkout=$(cygpath -am "$workspace_root") || return 1
+        initialized_root=
+        if [[ -f "$state" ]]; then
+            IFS= read -r initialized_root < "$state" || initialized_root=
+            initialized_root=${initialized_root%$'\r'}
+        fi
+        # The launchers use a fresh bootstrap copy if setup is absent or stale.
+        # Refresh the reusable instance helper whenever a tracked update arrives.
+        local helper_bin prepared_helper
+        case "${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-$(uname -m)}}" in
+            AMD64|amd64|x86_64) instance_architecture=x64 ;;
+            ARM64|arm64|aarch64) instance_architecture=arm64 ;;
+            *) instance_architecture=x86 ;;
+        esac
+        helper_bin="$workspace_root/operating_system/operating_system-windows/tool/collection/bin/$instance_architecture"
+        prepared_helper="$workspace_root/.project-root-instance/helper/$instance_architecture/application_build_helper.exe"
+        if [[ "$initialized_root" != "1:$windows_checkout" || ! -f "$workspace_root/shell.lnk" || ! -f "$workspace_root/_project_root_instance/github_write_access.txt" ]] ||
+            ! cmp -s -- "$helper_bin/application_build_helper.exe" "$prepared_helper"; then
+            machine=${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}}
+            if [[ -z "$machine" ]]; then machine=$(uname -m) || return 1; fi
+            case "$machine" in
+                AMD64|amd64|x86_64) instance_architecture=x64 ;;
+                ARM64|arm64|aarch64) instance_architecture=arm64 ;;
+                x86|i[3-6]86) instance_architecture=x86 ;;
+                *) printf 'Unsupported architecture for instance setup: %s\n' "$machine" >&2; return 1 ;;
+            esac
+            initializer="$workspace_root/operating_system/operating_system-windows/tool/bin/$instance_architecture/initialize_project_root_instance.exe"
+            if [[ ! -f "$initializer" ]]; then
+                printf 'Missing %s. Build/deploy initialize_project_root_instance with application_build_helper --create-shortcut-executables.\n' "$initializer" >&2
+                return 1
+            fi
+            (cd -- "$workspace_root" && "$initializer" --root "$windows_checkout") || return
+        fi
+    fi
 
     if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
         exec bash -i
