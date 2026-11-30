@@ -184,3 +184,14 @@ tool checkout; `PROJECT_ROOT_FOLDER` selects the project. Project initialization
 is host/target neutral and copies no native executables. Native shortcuts are
 instance artifacts and require the repository OS to match the running host.
 See `../posix/README.md` for the declaration and mismatch policy.
+
+## Visual Studio solution deployment
+
+The application_build_helper project deploys eligible self-contained outputs to
+`bin/<target-architecture>/application_build_helper.exe` in this shared checkout.
+Win32 maps to x86, x64 to x64, and ARM64 to arm64. StaticMetaRelease also runs the
+build-tree executable directly to regenerate all five bootstrap launchers in
+`bin`, using the pinned GCC toolchain. No embedded tool collection or temporary
+runtime copy is used. `HelperToolDirectory` overrides the destination; otherwise
+`OPERATING_SYSTEM_TOOL_FOLDER` or `$(USERPROFILE)/code/operating_system/tool` is
+used. See the console_build_tools README for configuration eligibility.
