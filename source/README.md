@@ -175,3 +175,12 @@ directory, and exit-status checks passed against the installed outputs.
 Negative tests for a mismatched toolchain identity and compiler fingerprint
 returned failure and left an existing launcher unchanged. This validates pin
 rejection without modifying the actual compiler installation.
+
+## Portable shell and native instances
+
+The portable environment entry point is `../posix/shell`, shared through the
+first-party posix submodule. `OPERATING_SYSTEM_TOOL_FOLDER` selects the shared
+tool checkout; `PROJECT_ROOT_FOLDER` selects the project. Project initialization
+is host/target neutral and copies no native executables. Native shortcuts are
+instance artifacts and require the repository OS to match the running host.
+See `../posix/README.md` for the declaration and mismatch policy.

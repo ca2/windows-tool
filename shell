@@ -1,81 +1,14 @@
 #!/usr/bin/env bash
 
-run_operating_system_tool_shell() {
-    unset -f run_operating_system_tool_shell
-    local tool_dir machine architecture tool_path checkout parent origin
-    tool_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) || return 1
-
-    machine=$(uname -m) || return 1
-    case "$machine" in
-        x86_64|amd64) architecture=x64 ;;
-        aarch64|arm64) architecture=arm64 ;;
-        i[3-6]86|x86) architecture=x86 ;;
-        *)
-            printf 'Unsupported architecture: %s\n' "$machine" >&2
-            return 1
-            ;;
-    esac
-
-    tool_path="$tool_dir/bin:$tool_dir/bin/$architecture"
-    if [[ ${PATH:-} != "$tool_path" && ${PATH:-} != "$tool_path:"* ]]; then
-        export PATH="$tool_path${PATH:+:$PATH}"
-    fi
-
-    checkout=${CA2_PROJECT_ROOT:-${PROJECT_ROOT_FOLDER:-$tool_dir}}
-    while parent=$(git -C "$checkout" rev-parse --show-superproject-working-tree 2>/dev/null) && [[ -n "$parent" ]]; do
-        checkout=$parent
-    done
-    origin=$(git -C "$checkout" config --get remote.origin.url 2>/dev/null) || origin=
-    case "$origin" in
-        ssh://*|git+ssh://*|ssh+git://*)
-            . "$tool_dir/bin/defer_ssh_agent" || return
-            ;;
-        *://*|[A-Za-z]:*|*/*:*|*\\*:*)
-            ;;
-        ?*:*)
-            # SCP-style SSH URL, such as git@github.com:ca2/windows-simple.
-            . "$tool_dir/bin/defer_ssh_agent" || return
-            ;;
-    esac
-
-    # The workspace wrapper supplies its project root when loading this tool.
-    local workspace_root=${CA2_PROJECT_ROOT:-}
-    if [[ -n "$workspace_root" ]]; then
-        local state windows_checkout initialized_root instance_architecture initializer
-        state="$workspace_root/.project-root-instance/initialized-root.txt"
-        windows_checkout=$(cygpath -am "$workspace_root") || return 1
-        initialized_root=
-        if [[ -f "$state" ]]; then
-            IFS= read -r initialized_root < "$state" || initialized_root=
-            initialized_root=${initialized_root%$'\r'}
-        fi
-        # The launchers use a fresh bootstrap copy if setup is absent or stale.
-        # Refresh the reusable instance helper whenever a tracked update arrives.
-        local helper_bin prepared_helper
-        machine=${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}}
-        if [[ -z "$machine" ]]; then machine=$(uname -m) || return 1; fi
-        case "$machine" in
-            AMD64|amd64|x86_64) instance_architecture=x64 ;;
-            ARM64|arm64|aarch64) instance_architecture=arm64 ;;
-            x86|i[3-6]86) instance_architecture=x86 ;;
-            *) printf 'Unsupported architecture for instance setup: %s\n' "$machine" >&2; return 1 ;;
-        esac
-        helper_bin="$tool_dir/bin/$instance_architecture"
-        prepared_helper="$workspace_root/.project-root-instance/helper/$instance_architecture/application_build_helper.exe"
-        if [[ "$initialized_root" != "1:$windows_checkout" || ! -f "$workspace_root/shell.lnk" || ! -f "$workspace_root/_project_root_instance/github_write_access.txt" ]] ||
-            ! cmp -s -- "$helper_bin/application_build_helper.exe" "$prepared_helper"; then
-            initializer="$helper_bin/initialize_project_root_instance.exe"
-            if [[ ! -f "$initializer" ]]; then
-                printf 'Missing %s. Build/deploy initialize_project_root_instance with application_build_helper --create-shortcut-executables.\n' "$initializer" >&2
-                return 1
-            fi
-            (cd -- "$workspace_root" && "$initializer" --root "$windows_checkout") || return
-        fi
-    fi
-
-    if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
-        exec bash -i
+run_shell_entry() {
+    unset -f run_shell_entry
+    local entry
+    entry="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/posix/shell" || return 1
+    if [[ ${BASH_SOURCE[0]} != "$0" ]]; then
+        . "$entry" "$@"
+    else
+        exec bash "$entry" "$@"
     fi
 }
 
-run_operating_system_tool_shell "$@"
+run_shell_entry "$@"
