@@ -4,10 +4,7 @@ run_workspace_shell() {
     unset -f run_workspace_shell
     local checkout shell_script
     checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || return 1
-    shell_script="${CA2_WINDOWS_TOOL_DIR:-$HOME/code/operating_system/tool}/shell"
-    if [[ ! -r "$shell_script" ]]; then
-        shell_script="$checkout/operating_system/operating_system-windows/tool/shell"
-    fi
+    shell_script="${OPERATING_SYSTEM_TOOL_FOLDER:-$HOME/code/operating_system/tool}/shell"
     if [[ ! -r "$shell_script" ]]; then
         printf 'Missing Windows workspace shell: %s\n' "$shell_script" >&2
         return 1
