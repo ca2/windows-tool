@@ -1,190 +1,148 @@
 #pragma once
-
 #ifndef _WIN32
 #error These shortcut executables require Windows.
 #endif
-
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <cstdio>
-#include <string>
-#include <cwchar>
-#include <cstring>
 
-// Quote one argument according to the Windows CRT command-line rules.
-inline std::wstring shortcut_quote(const wchar_t * argument)
+// Standalone bootstrap: no ca2 library, CRT, STL, constructors or exceptions.
+// Static buffers avoid stack probes and enforce CreateProcessW's command limit.
+static wchar_t helper_path[32768];
+static wchar_t child_command[32768];
+static STARTUPINFOW child_startup;
+static PROCESS_INFORMATION child_process;
+
+static DWORD shortcut_error(const char * message, DWORD error)
 {
-   std::wstring result = L"\"";
-   size_t slashes = 0;
-   for (const wchar_t * p = argument; *p; ++p)
+   HANDLE stream = GetStdHandle(STD_ERROR_HANDLE);
+   DWORD written;
+   WriteFile(stream, message, lstrlenA(message), &written, nullptr);
+   if (error)
    {
-      if (*p == L'\\')
+      char digits[12];
+      unsigned count = 0;
+      do { digits[count++] = char('0' + error % 10); error /= 10; } while (error);
+      while (count) WriteFile(stream, &digits[--count], 1, &written, nullptr);
+      WriteFile(stream, "\r\n", 2, &written, nullptr);
+   }
+   return 1;
+}
+
+static bool shortcut_append(wchar_t * buffer, DWORD & used, const wchar_t * text)
+{
+   while (*text)
+   {
+      if (used >= 32767) return false;
+      buffer[used++] = *text++;
+   }
+   buffer[used] = 0;
+   return true;
+}
+
+static const wchar_t * shortcut_architecture()
+{
+   HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+   // The modern query is optional: never add a newer API to the import table.
+   typedef BOOL (WINAPI * query_machine)(HANDLE, USHORT *, USHORT *);
+   auto query = reinterpret_cast<query_machine>(GetProcAddress(kernel, "IsWow64Process2"));
+   if (query)
+   {
+      USHORT processMachine, nativeMachine;
+      if (query(GetCurrentProcess(), &processMachine, &nativeMachine))
       {
-         ++slashes;
-         continue;
-      }
-      result.append(*p == L'"' ? slashes * 2 + 1 : slashes, L'\\');
-      result += *p;
-      slashes = 0;
-   }
-   result.append(slashes * 2, L'\\');
-   result += L'"';
-   return result;
-}
-
-// Each invocation owns its copy; the tracked helper remains replaceable by Git.
-struct shortcut_runtime
-{
-   std::wstring directory;
-   std::wstring executable;
-   ~shortcut_runtime()
-   {
-      if (!executable.empty()) DeleteFileW(executable.c_str());
-      if (!directory.empty())
-      {
-         DeleteFileW((directory + L"\\ca2-trace.log").c_str());
-         RemoveDirectoryW(directory.c_str());
+         switch (nativeMachine)
+         {
+         case 0x014c: return L"x86";
+         case 0x8664: return L"x64";
+         case 0xaa64: return L"arm64";
+         default: return nullptr;
+         }
       }
    }
-};
-
-inline bool shortcut_identical(const std::wstring & left, const std::wstring & right)
-{
-   HANDLE a = CreateFileW(left.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-   HANDLE b = CreateFileW(right.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-      nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-   bool equal = a != INVALID_HANDLE_VALUE && b != INVALID_HANDLE_VALUE;
-   char first[8192], second[8192];
-   while (equal)
+   SYSTEM_INFO info;
+   typedef void (WINAPI * query_system)(LPSYSTEM_INFO);
+   auto nativeInfo = reinterpret_cast<query_system>(GetProcAddress(kernel, "GetNativeSystemInfo"));
+   if (nativeInfo) nativeInfo(&info);
+   else GetSystemInfo(&info);
+   switch (info.wProcessorArchitecture)
    {
-      DWORD x = 0, y = 0;
-      equal = ReadFile(a, first, sizeof(first), &x, nullptr) && ReadFile(b, second, sizeof(second), &y, nullptr)
-         && x == y && std::memcmp(first, second, x) == 0;
-      if (!x) break;
+   case PROCESSOR_ARCHITECTURE_INTEL: return L"x86";
+   case PROCESSOR_ARCHITECTURE_AMD64: return L"x64";
+   case 12: return L"arm64";
+   default: return nullptr;
    }
-   if (a != INVALID_HANDLE_VALUE) CloseHandle(a);
-   if (b != INVALID_HANDLE_VALUE) CloseHandle(b);
-   return equal;
 }
 
-inline bool shortcut_directory(const std::wstring & path)
+static DWORD run_application_build_helper_shortcut(const wchar_t * option)
 {
-   if (CreateDirectoryW(path.c_str(), nullptr)) return true;
-   if (GetLastError() != ERROR_ALREADY_EXISTS) return false;
-   auto attributes = GetFileAttributesW(path.c_str());
-   return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY);
+   DWORD length = GetModuleFileNameW(nullptr, helper_path, 32768);
+   if (!length || length >= 32768)
+      return shortcut_error("Cannot locate shortcut executable. Windows error: ", GetLastError());
+   // Remove executable name, then an optional architecture directory.
+   while (length && helper_path[length - 1] != L'\\' && helper_path[length - 1] != L'/') --length;
+   if (!length) return shortcut_error("Invalid shortcut path.\r\n", 0);
+   helper_path[--length] = 0;
+   DWORD leaf = length;
+   while (leaf && helper_path[leaf - 1] != L'\\' && helper_path[leaf - 1] != L'/') --leaf;
+   if (lstrcmpW(helper_path + leaf, L"x64") == 0 || lstrcmpW(helper_path + leaf, L"x86") == 0
+      || lstrcmpW(helper_path + leaf, L"arm64") == 0)
+   {
+      if (!leaf) return shortcut_error("Invalid shortcut directory.\r\n", 0);
+      length = leaf - 1;
+      helper_path[length] = 0;
+   }
+   const wchar_t * architecture = shortcut_architecture();
+   if (!architecture) return shortcut_error("Unsupported native architecture.\r\n", 0);
+   if (!shortcut_append(helper_path, length, L"\\") || !shortcut_append(helper_path, length, architecture)
+      || !shortcut_append(helper_path, length, L"\\application_build_helper.exe"))
+      return shortcut_error("Helper path is too long.\r\n", 0);
+   DWORD overrideLength = GetEnvironmentVariableW(L"APPLICATION_BUILD_HELPER_SOURCE", child_command, 32768);
+   if (overrideLength >= 32768) return shortcut_error("Helper override is too long.\r\n", 0);
+   if (overrideLength) lstrcpyW(helper_path, child_command);
+
+   // argv[0] follows special CRT rules: skip its quoted/unquoted image token.
+   // Forward the original argument tail verbatim, preserving quoting and empty arguments.
+   const wchar_t * tail = GetCommandLineW();
+   while (*tail == L' ' || *tail == L'\t') ++tail;
+   bool quoted = false;
+   while (*tail)
+   {
+      if (*tail == L'"') quoted = !quoted;
+      else if (!quoted && (*tail == L' ' || *tail == L'\t')) break;
+      ++tail;
+   }
+   while (*tail == L' ' || *tail == L'\t') ++tail;
+   DWORD used = 0;
+   child_command[0] = 0;
+   if (!shortcut_append(child_command, used, L"\"") || !shortcut_append(child_command, used, helper_path)
+      || !shortcut_append(child_command, used, L"\""))
+      return shortcut_error("Command line is too long.\r\n", 0);
+   if (option && (!shortcut_append(child_command, used, L" \"")
+      || !shortcut_append(child_command, used, option) || !shortcut_append(child_command, used, L"\"")))
+      return shortcut_error("Command line is too long.\r\n", 0);
+   if (*tail && (!shortcut_append(child_command, used, L" ") || !shortcut_append(child_command, used, tail)))
+      return shortcut_error("Command line is too long.\r\n", 0);
+
+   child_startup.cb = sizeof(child_startup);
+   child_startup.dwFlags = STARTF_USESTDHANDLES;
+   child_startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+   child_startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+   child_startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+   if (!CreateProcessW(helper_path, child_command, nullptr, nullptr, TRUE, 0,
+      nullptr, nullptr, &child_startup, &child_process))
+      return shortcut_error("Cannot start application_build_helper. Windows error: ", GetLastError());
+   CloseHandle(child_process.hThread);
+   DWORD code = 1;
+   DWORD wait = WaitForSingleObject(child_process.hProcess, INFINITE);
+   BOOL ok = wait == WAIT_OBJECT_0 && GetExitCodeProcess(child_process.hProcess, &code);
+   DWORD error = ok ? 0 : GetLastError();
+   CloseHandle(child_process.hProcess);
+   if (!ok) return shortcut_error("Cannot wait for application_build_helper. Windows error: ", error);
+   return code;
 }
 
-// Resolve the helper relative to the shortcut, independently of PATH and cwd.
-inline int run_application_build_helper_shortcut(const wchar_t * option, int argc, wchar_t * argv[])
+extern "C" void shortcut_entry()
 {
-   wchar_t module[32768];
-   DWORD length = GetModuleFileNameW(nullptr, module, 32768);
-   if (!length || length == 32768)
-   {
-      std::fprintf(stderr, "Cannot locate shortcut executable.\n");
-      return 1;
-   }
-
-   std::wstring moduleDirectory(module, length);
-   moduleDirectory.resize(moduleDirectory.find_last_of(L"\\/"));
-   auto moduleArchitecture = moduleDirectory.substr(moduleDirectory.find_last_of(L"\\/") + 1);
-   auto toolDirectory = moduleDirectory.substr(0, moduleDirectory.find_last_of(L"\\/"));
-   toolDirectory.resize(toolDirectory.find_last_of(L"\\/"));
-   std::wstring helper = toolDirectory + L"\\collection\\bin\\" + moduleArchitecture + L"\\application_build_helper.exe";
-
-   // bin/<architecture> is five directory levels below the checkout root.
-   std::wstring checkout(module, length);
-   checkout.resize(checkout.find_last_of(L"\\/"));
-   for (int i = 0; i < 5; ++i)
-   {
-      auto parent = checkout.find_last_of(L"\\/");
-      if (parent == std::wstring::npos) return 1;
-      checkout.resize(parent);
-   }
-   wchar_t overridePath[32768];
-   auto overrideLength = GetEnvironmentVariableW(L"APPLICATION_BUILD_HELPER_SOURCE", overridePath, 32768);
-   if (overrideLength >= 32768) return 1;
-   if (overrideLength) helper.assign(overridePath, overrideLength);
-   overrideLength = GetEnvironmentVariableW(L"APPLICATION_BUILD_HELPER_CHECKOUT", overridePath, 32768);
-   if (overrideLength >= 32768) return 1;
-   if (overrideLength) checkout.assign(overridePath, overrideLength);
-   auto state = checkout + L"\\.project-root-instance";
-   auto base = state + L"\\runtime";
-   if (!shortcut_directory(state) || !shortcut_directory(base))
-   {
-      std::fprintf(stderr, "Cannot create checkout-local helper runtime directory.\n");
-      return 1;
-   }
-   auto ignore = CreateFileW((base + L"\\.gitignore").c_str(), GENERIC_WRITE,
-      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-   if (ignore != INVALID_HANDLE_VALUE)
-   {
-      DWORD written = 0;
-      bool ok = WriteFile(ignore, "*\r\n", 3, &written, nullptr) && written == 3;
-      CloseHandle(ignore);
-      if (!ok) return 1;
-   }
-   else if (GetLastError() != ERROR_FILE_EXISTS) return 1;
-   shortcut_runtime runtime;
-   for (unsigned attempt = 0; attempt < 128; ++attempt)
-   {
-      wchar_t name[100];
-      std::swprintf(name, 100, L"\\run.%lu-%lu-%u", GetCurrentProcessId(), GetTickCount(), attempt);
-      auto candidate = base + name;
-      if (CreateDirectoryW(candidate.c_str(), nullptr)) { runtime.directory = candidate; break; }
-      if (GetLastError() != ERROR_ALREADY_EXISTS) break;
-   }
-   if (runtime.directory.empty()) return 1;
-   runtime.executable = runtime.directory + L"\\application_build_helper.exe";
-   auto architectureStart = std::wstring(module, length).find_last_of(L"\\/");
-   auto architecturePath = std::wstring(module, architectureStart);
-   auto architecture = architecturePath.substr(architecturePath.find_last_of(L"\\/") + 1);
-   auto prepared = state + L"\\helper\\" + architecture + L"\\application_build_helper.exe";
-   auto source = shortcut_identical(helper, prepared) ? prepared : helper;
-   bool copied = CopyFileW(source.c_str(), runtime.executable.c_str(), TRUE) != FALSE;
-   if (!copied || !shortcut_identical(helper, runtime.executable))
-      copied = CopyFileW(helper.c_str(), runtime.executable.c_str(), FALSE) != FALSE;
-   if (!copied)
-   {
-      std::fwprintf(stderr, L"Cannot copy %ls to helper runtime (Windows error %lu).\n", helper.c_str(), GetLastError());
-      return 1;
-   }
-   helper = runtime.executable;
-
-   std::wstring command = shortcut_quote(helper.c_str());
-   if (option) command += L" " + shortcut_quote(option);
-   for (int i = 1; i < argc; ++i)
-   {
-      command += L" " + shortcut_quote(argv[i]);
-   }
-
-   STARTUPINFOW startup = {};
-   startup.cb = sizeof(startup);
-   startup.dwFlags = STARTF_USESTDHANDLES;
-   startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-   startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
-   startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
-   PROCESS_INFORMATION process = {};
-   if (!CreateProcessW(helper.c_str(), &command[0], nullptr, nullptr, TRUE, 0,
-      nullptr, nullptr, &startup, &process))
-   {
-      std::fwprintf(stderr, L"Cannot start %ls (Windows error %lu).\n", helper.c_str(), GetLastError());
-      return 1;
-   }
-
-   CloseHandle(process.hThread);
-   DWORD exitCode = 1;
-   DWORD waitResult = WaitForSingleObject(process.hProcess, INFINITE);
-   bool succeeded = waitResult == WAIT_OBJECT_0 && GetExitCodeProcess(process.hProcess, &exitCode);
-   DWORD error = succeeded ? ERROR_SUCCESS : GetLastError();
-   CloseHandle(process.hProcess);
-   if (!succeeded)
-   {
-      std::fprintf(stderr, "Cannot wait for application_build_helper (Windows error %lu).\n", error);
-      return 1;
-   }
-   return static_cast<int>(exitCode);
+   ExitProcess(run_application_build_helper_shortcut(SHORTCUT_OPTION));
 }

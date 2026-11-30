@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+
+# Update the shared tools directly, without loading application_build_helper.
+# Resolve our checkout independently of the caller's working directory.
+tool_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P) || exit 1
+
+exec git -C "$tool_dir" -c submodule.recurse=false pull --ff-only --no-recurse-submodules "$@"

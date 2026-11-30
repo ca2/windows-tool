@@ -1,0 +1,52 @@
+{
+  "distribution": "winlibs personal build gcc-15.3.0-mingw-w64msvcrt-14.0.0-r1",
+  "installation": "C:/mingw32",
+  "target": "i686-w64-mingw32",
+  "gcc": "15.3.0",
+  "mingw_w64": "14.0.0",
+  "binutils": "2.46.1",
+  "thread_model": "posix",
+  "exception_model": "dwarf",
+  "runtime_flavor": "msvcrt",
+  "language": "c++20",
+  "verification_date": "2026-11-29",
+  "compiler_flags": [
+    "-std=c++20",
+    "-Os",
+    "-march=i686",
+    "-mtune=generic",
+    "-mno-sse",
+    "-mno-sse2",
+    "-fno-exceptions",
+    "-fno-rtti",
+    "-fno-stack-protector",
+    "-fno-asynchronous-unwind-tables",
+    "-fno-unwind-tables",
+    "-D_WIN32_WINNT=0x0501",
+    "-DWINVER=0x0501",
+    "-nostdlib",
+    "-s",
+    "-Wl,--entry,_shortcut_entry,--subsystem,console:5.01,--major-os-version,5,--minor-os-version,1,--no-insert-timestamp,--dynamicbase,--nxcompat"
+  ],
+  "link_libraries": [
+    "kernel32"
+  ],
+  "selected_file_sha256": {
+    "version_info.txt": "c5efa81a66d80581754636d5b9d52f4364285999c98b6412504c5ee4f07a3a43",
+    "bin/g++.exe": "c1343992bb23b4584fe5044921f03348821b10f013bdec99da0f23935e438cca",
+    "bin/ld.exe": "e2296a1bc553681baac34ec50a457306a244f61311a3bf610488dd780b2a4cd5",
+    "bin/as.exe": "2103200702949c2ccdf0a2d9d57b8b4df656b0920a0e442b9691d738067a6466",
+    "libexec/gcc/i686-w64-mingw32/15.3.0/cc1plus.exe": "4cdfb8536adabeacdf30101cc3d5a56c2f8cfa3376abc1b59f5b0ddfd1dc82d9",
+    "libexec/gcc/i686-w64-mingw32/15.3.0/collect2.exe": "3ee1e93363a47d972db19d3b3ba4b0c7b981607f1bcf205954d5d59b63dede12",
+    "i686-w64-mingw32/lib/libkernel32.a": "d52f02084f856cab1a3b783fc880e343050dc68132201e307b904b100c7dd026",
+    "i686-w64-mingw32/include/windows.h": "e931bc163a9980e71982a522879073f41f934c3d94b423d489ee9f387093899f",
+    "i686-w64-mingw32/include/_mingw.h": "8769ddca0b4e701ecfb1a69266a4be383bc79264afe1ada50bfbfdf7b1e48412"
+  },
+  "launcher_sha256": {
+    "application_build_helper.exe": "4b265395276b24d0861c2f39bf927ae88696244db184e6688f93280c1c6c652b",
+    "initialize_project_root.exe": "45dc837d5c23c11cb5a390b17bce882ad4f9655300719a7294c6ff3bc5c68e62",
+    "initialize_project_root_instance.exe": "87f2870a9dddfdc1e28ee8eb71f0d099c874729d0588df44d005bab7fd24433d",
+    "launch_shell.exe": "7d56b55c80f4d83e505c0331206587560c382dac544b0bb664b6d6506580ed57",
+    "new_release_time.exe": "47e8a1c1afdb69163c263fc94266e40f4a797cdcaddc440f65c80933adf58507"
+  }
+}

@@ -21,7 +21,7 @@ ca2_run_windows_tool_shell() {
         export PATH="$tool_path${PATH:+:$PATH}"
     fi
 
-    checkout=$tool_dir
+    checkout=${CA2_PROJECT_ROOT:-$tool_dir}
     while parent=$(git -C "$checkout" rev-parse --show-superproject-working-tree 2>/dev/null) && [[ -n "$parent" ]]; do
         checkout=$parent
     done
