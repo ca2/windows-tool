@@ -13,8 +13,17 @@ run_defer_ssh_agent() {
         agent_home=$(cygpath -am "$agent_home") || return
         agent_temporary=$(cygpath -am "$agent_temporary") || return
     fi
-    environment=$(application_build_helper --defer-ssh-agent \
+    environment=$("${SSH_AGENT_HELPER:-application_build_helper}" --defer-ssh-agent \
         "$ssh_executable" "$agent_home" "$agent_temporary") || return
+    environment=${environment//$'\r\n'/$'\n'}
+    environment=${environment%$'\r'}
+    # Accept only the single-quoted export format produced by the helper.
+    local quoted="'([^']|'\\\\'')*'" newline=$'\n' exports
+    exports="^export SSH_AUTH_SOCK=${quoted}${newline}export SSH_AGENT_PID=${quoted}(${newline}export GIT_SSH_COMMAND=${quoted})?$"
+    if [[ ! $environment =~ $exports ]]; then
+        printf '%s\n' 'application_build_helper returned invalid SSH environment output.' >&2
+        return 1
+    fi
     eval "$environment"
 }
 

@@ -1,7 +1,3 @@
 #!/bin/bash
 
-
-application_build_helper --prepare-projects
-
-
-
+exec "${APPLICATION_BUILD_HELPER_EXECUTABLE:-application_build_helper}" --prepare-projects

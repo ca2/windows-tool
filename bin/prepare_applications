@@ -1,7 +1,5 @@
 #!/bin/bash
 
-application_build_helper --copy-prebuilt-libraries
-application_build_helper --prepare-applications
-
-
-
+helper="${APPLICATION_BUILD_HELPER_EXECUTABLE:-application_build_helper}"
+"$helper" --copy-prebuilt-libraries
+exec "$helper" --prepare-applications
